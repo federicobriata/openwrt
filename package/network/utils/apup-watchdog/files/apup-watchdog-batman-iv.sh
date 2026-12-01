@@ -31,7 +31,9 @@ while true; do
         case "$PEER_NUM" in
             ''|*[!0-9]*) continue ;;
         esac
-        MV_IF="mv${PEER_NUM}"
+        # The AID is allocated per BSS: without the parent interface phy0-ap0.sta1 and phy1-ap0.sta1 would both be mv1
+        PARENT_ID=$(printf '%s' "${sta_if%.sta*}" | tr -cd 'a-zA-Z0-9' | cut -c1-8)
+        MV_IF="mv${PARENT_ID}_${PEER_NUM}"
         if batctl meshif "$MESH_IF" if | awk -v iface="$MV_IF:" '$1 == iface {found=1} END {exit !found}'; then
             continue
         fi
