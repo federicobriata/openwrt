@@ -136,7 +136,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  	sta_ret->auth_alg = WLAN_AUTH_OPEN;
  	mlme_authenticate_indication(hapd, sta_ret);
  
-@@ -188,6 +278,36 @@ void apup_process_beacon(struct hostapd_
+@@ -188,6 +278,45 @@ void apup_process_beacon(struct hostapd_
  	os_free(sta_ret->ifname_wds);
  	sta_ret->ifname_wds = os_strdup(mIfname);
  
@@ -146,6 +146,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
 +		const u8 *own_n = zero_nonce, *peer_n = zero_nonce;
 +		bool per_session = peer_nonce && hapd->conf->apup_session_nonce_set;
 +		struct wpa_ptk ptk;
++		int ret;
 +
 +		os_memset(zero_nonce, 0, WPA_NONCE_LEN);
 +		os_memset(&ptk, 0, sizeof(ptk));
@@ -156,16 +157,24 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
 +			peer_n = peer_nonce;
 +		}
 +
-+		wpa_pmk_to_ptk(hapd->conf->ssid.wpa_psk->psk, PMK_LEN,
-+		               "Pairwise key expansion",
-+		               hapd->own_addr, mgmt->bssid,
-+		               own_n, peer_n, &ptk,
-+		               hapd->conf->wpa_key_mgmt,
-+		               cipher, NULL, 0, 0);
-+		
-+		hostapd_drv_set_key(hapd->conf->iface, hapd, wpa_cipher_to_alg(cipher),
-+		                    mgmt->bssid, 0, 0, 1, NULL, 0, ptk.tk, ptk.tk_len, KEY_FLAG_PAIRWISE_RX_TX);
++		ret = wpa_pmk_to_ptk(hapd->conf->ssid.wpa_psk->psk, PMK_LEN,
++		                     "Pairwise key expansion",
++		                     hapd->own_addr, mgmt->bssid,
++		                     own_n, peer_n, &ptk,
++		                     hapd->conf->wpa_key_mgmt,
++		                     cipher, NULL, 0, 0);
++		if (!ret)
++			ret = hostapd_drv_set_key(hapd->conf->iface, hapd, wpa_cipher_to_alg(cipher),
++			                          mgmt->bssid, 0, 0, 1, NULL, 0, ptk.tk, ptk.tk_len, KEY_FLAG_PAIRWISE_RX_TX);
 +		forced_memzero(&ptk, sizeof(ptk));
++		if (ret) {
++			/* Without a key the peer would stay authorized but unusable; the next beacon adds it again */
++			wpa_printf(MSG_ERROR,
++			           "apup_process_beacon(...) Failed to install the PTK for APuP peer " MACSTR ", removing it",
++			           MAC2STR(mgmt->bssid));
++			ap_free_sta(hapd, sta_ret);
++			return;
++		}
 +		wpa_printf(MSG_INFO, "apup_process_beacon(...) Injected %s PTK for APuP peer",
 +		           per_session ? "per-session" : "static");
 +	}
