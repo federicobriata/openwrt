@@ -19,5 +19,10 @@ if uci -q get firewall.bat_zone >/dev/null; then
         uci -q del_list firewall.bat_zone.device="$phy-ap0.sta+"
         uci add_list firewall.bat_zone.device="$phy-ap0.sta+"
     done
+    # A custom apup_peer_ifname_prefix names the peers <prefix>N instead
+    for p in $(uci -q show wireless | sed -n "s/^wireless\.[^.]*\.apup_peer_ifname_prefix='\(.*\)'\$/\1/p"); do
+        uci -q del_list firewall.bat_zone.device="$p+"
+        uci add_list firewall.bat_zone.device="$p+"
+    done
     uci commit firewall
 fi
