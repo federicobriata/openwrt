@@ -9,7 +9,19 @@ MESH_IF=bat0
 # WDS interfaces share the AP MAC address, but batman-adv needs a unique one on every hard interface
 PRIMARY_IF=primary0
 
-logger -t apup-watchdog "Watcher started: waiting for *.staX interfaces..."
+# hostapd names the peer interfaces <ap>.staN, or <prefix>N for an apup_peer_ifname_prefix of the wireless config
+peer_parent() {  # $1 = interface: sets PEER_NUM and PEER_PARENT, fails if it is not a peer interface
+    PEER_NUM=${1##*[!0-9]}
+    [ -n "$PEER_NUM" ] || return 1
+    PEER_PARENT=${1%"$PEER_NUM"}
+    case "$PEER_PARENT" in
+        *.sta) PEER_PARENT=${PEER_PARENT%.sta} ;;
+        *) case " $PREFIXES " in *" $PEER_PARENT "*) ;; *) return 1 ;; esac ;;
+    esac
+    [ -n "$PEER_PARENT" ]
+}
+
+logger -t apup-watchdog "Watcher started: waiting for APuP peer interfaces..."
 while true; do
     # Added first so it stays the primary: the originator address no longer depends on which peer shows up first
     if ! batctl meshif "$MESH_IF" if | awk -v iface="$PRIMARY_IF:" '$1 == iface {found=1} END {exit !found}'; then
@@ -24,15 +36,13 @@ while true; do
             batctl meshif "$MESH_IF" if add "$PRIMARY_IF"
         fi
     fi
-    for sta_path in /sys/class/net/*.sta*; do
+    PREFIXES=$(uci -q show wireless | sed -n "s/^wireless\.[^.]*\.apup_peer_ifname_prefix='\(.*\)'\$/\1/p")
+    for sta_path in /sys/class/net/*.sta* $(for p in $PREFIXES; do echo "/sys/class/net/$p"*; done); do
         [ -e "$sta_path" ] || continue
         sta_if=${sta_path##*/}
-        PEER_NUM=${sta_if##*.sta}
-        case "$PEER_NUM" in
-            ''|*[!0-9]*) continue ;;
-        esac
+        peer_parent "$sta_if" || continue
         # The AID is allocated per BSS: without the parent interface phy0-ap0.sta1 and phy1-ap0.sta1 would both be mv1
-        PARENT_ID=$(printf '%s' "${sta_if%.sta*}" | tr -cd 'a-zA-Z0-9' | cut -c1-8)
+        PARENT_ID=$(printf '%s' "$PEER_PARENT" | tr -cd 'a-zA-Z0-9' | cut -c1-8)
         MV_IF="mv${PARENT_ID}_${PEER_NUM}"
         if batctl meshif "$MESH_IF" if | awk -v iface="$MV_IF:" '$1 == iface {found=1} END {exit !found}'; then
             continue
