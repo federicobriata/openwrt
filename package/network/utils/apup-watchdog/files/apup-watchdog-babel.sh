@@ -29,7 +29,19 @@ stop_babel() {
 }
 trap 'stop_babel; exit 0' TERM INT
 
-logger -t apup-watchdog "Watcher started: waiting for *.staX interfaces..."
+# hostapd names the peer interfaces <ap>.staN, or <prefix>N for an apup_peer_ifname_prefix of the wireless config
+peer_parent() {  # $1 = interface: sets PEER_NUM and PEER_PARENT, fails if it is not a peer interface
+    PEER_NUM=${1##*[!0-9]}
+    [ -n "$PEER_NUM" ] || return 1
+    PEER_PARENT=${1%"$PEER_NUM"}
+    case "$PEER_PARENT" in
+        *.sta) PEER_PARENT=${PEER_PARENT%.sta} ;;
+        *) case " $PREFIXES " in *" $PEER_PARENT "*) ;; *) return 1 ;; esac ;;
+    esac
+    [ -n "$PEER_PARENT" ]
+}
+
+logger -t apup-watchdog "Watcher started: waiting for APuP peer interfaces..."
 while true; do
     # The node address is the /32 that netifd keeps on lo
     [ -n "$NODE_IP" ] || NODE_IP=$(ip -4 -o addr show dev lo | awk '$4 !~ /^127\./ {sub("/.*", "", $4); print $4; exit}')
@@ -37,12 +49,11 @@ while true; do
         NET_PREFIX=${NODE_IP%.*.*}
         # babeld died: the peers have to be added again
         babel_running || PEERS=
-        for sta_path in /sys/class/net/*.sta*; do
+        PREFIXES=$(uci -q show wireless | sed -n "s/^wireless\.[^.]*\.apup_peer_ifname_prefix='\(.*\)'\$/\1/p")
+        for sta_path in /sys/class/net/*.sta* $(for p in $PREFIXES; do echo "/sys/class/net/$p"*; done); do
             [ -e "$sta_path" ] || continue
             sta_if=${sta_path##*/}
-            case "${sta_if##*.sta}" in
-                ''|*[!0-9]*) continue ;;
-            esac
+            peer_parent "$sta_if" || continue
             case " $PEERS " in
                 *" $sta_if "*) continue ;;
             esac
