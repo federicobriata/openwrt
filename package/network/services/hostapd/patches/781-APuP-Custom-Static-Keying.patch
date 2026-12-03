@@ -12,7 +12,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  
  #ifdef UBUS_SUPPORT
  #	include "ubus.h"
-@@ -31,6 +34,78 @@
+@@ -31,6 +34,82 @@
  #	include "ucode.h"
  #endif
  
@@ -29,6 +29,10 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
 +	u8 *ie = NULL;
 +
 +	conf->apup_session_nonce_set = false;
++
++	if (conf->wpa && !conf->ssid.wpa_psk)
++		wpa_printf(MSG_ERROR,
++		           "APuP: WPA needs a PSK, peers are ignored");
 +
 +	if (random_get_bytes(conf->apup_session_nonce, WPA_NONCE_LEN) < 0) {
 +		wpa_printf(MSG_ERROR, "APuP: Failed to generate session nonce");
@@ -91,10 +95,16 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  void apup_process_beacon(struct hostapd_data *hapd,
                const struct ieee80211_mgmt *mgmt, size_t len,
                const struct ieee802_11_elems *elems )
-@@ -47,9 +122,20 @@ void apup_process_beacon(struct hostapd_
+@@ -47,9 +126,26 @@ void apup_process_beacon(struct hostapd_
  	        os_memcmp(elems->ssid, hapd->conf->ssid.ssid, elems->ssid_len))
  		return;
  
++	/* The key is derived from the PSK: without one a peer would be
++	 * authorized with no pairwise key and mac80211 would accept its
++	 * unencrypted frames */
++	if (hapd->conf->wpa && !hapd->conf->ssid.wpa_psk)
++		return;
++
 +	const u8 *peer_nonce = apup_peer_session_nonce(mgmt, len);
 +
  	struct sta_info* sta_ret = ap_get_sta(hapd, mgmt->bssid);
@@ -114,7 +124,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  
  	sta_ret = ap_sta_add(hapd, mgmt->bssid);
  	if (!sta_ret)
-@@ -59,6 +145,11 @@ void apup_process_beacon(struct hostapd_
+@@ -59,6 +155,11 @@ void apup_process_beacon(struct hostapd_
  		return;
  	}
  
@@ -126,7 +136,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  	/* TODO: this has been added just to making compiler happy after breaking
  	 * changes introduced in 11a607d12 and 7855b6d60 to support
  	 * IEEE80211BE Multi Link Operation. Look at these commits with more time and
-@@ -84,8 +175,7 @@ void apup_process_beacon(struct hostapd_
+@@ -84,8 +185,7 @@ void apup_process_beacon(struct hostapd_
  	sta_ret->flags |= WLAN_STA_AUTH;
  	wpa_auth_sm_event(sta_ret->wpa_sm, WPA_AUTH);
  
@@ -136,7 +146,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  	sta_ret->auth_alg = WLAN_AUTH_OPEN;
  	mlme_authenticate_indication(hapd, sta_ret);
  
-@@ -188,6 +278,45 @@ void apup_process_beacon(struct hostapd_
+@@ -188,6 +288,45 @@ void apup_process_beacon(struct hostapd_
  	os_free(sta_ret->ifname_wds);
  	sta_ret->ifname_wds = os_strdup(mIfname);
  
@@ -150,7 +160,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
 +
 +		os_memset(zero_nonce, 0, WPA_NONCE_LEN);
 +		os_memset(&ptk, 0, sizeof(ptk));
-+		
++
 +		/* Peers without session nonces keep the legacy all-zero nonces */
 +		if (per_session) {
 +			own_n = hapd->conf->apup_session_nonce;
