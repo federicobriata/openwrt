@@ -25,7 +25,7 @@ logger -t apup-watchdog "Watcher started: waiting for APuP peer interfaces..."
 while true; do
     # Added first so it stays the primary: the originator address no longer depends on which peer shows up first
     if ! batctl meshif "$MESH_IF" if | awk -v iface="$PRIMARY_IF:" '$1 == iface {found=1} END {exit !found}'; then
-        AP_IF=$(ls /sys/class/net | grep -m 1 -E '^phy[0-9]+-ap[0-9]+$')
+        AP_IF=$(iw dev | awk '$1 == "Interface" {i = $2} $1 == "type" && $2 == "AP" {print i}' | sort | head -n 1)
         if [ -n "$AP_IF" ]; then
             PHY_MAC=$(cat "/sys/class/net/$AP_IF/address")
             if ! ip link show dev "$PRIMARY_IF" >/dev/null 2>&1; then
