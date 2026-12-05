@@ -95,21 +95,24 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  void apup_process_beacon(struct hostapd_data *hapd,
                const struct ieee80211_mgmt *mgmt, size_t len,
                const struct ieee802_11_elems *elems )
-@@ -47,9 +126,26 @@ void apup_process_beacon(struct hostapd_
+@@ -47,10 +126,30 @@ void apup_process_beacon(struct hostapd_
  	        os_memcmp(elems->ssid, hapd->conf->ssid.ssid, elems->ssid_len))
  		return;
  
-+	/* The key is derived from the PSK: without one a peer would be
-+	 * authorized with no pairwise key and mac80211 would accept its
-+	 * unencrypted frames */
-+	if (hapd->conf->wpa && !hapd->conf->ssid.wpa_psk)
-+		return;
-+
+-	struct sta_info* sta_ret = ap_get_sta(hapd, mgmt->bssid);
+-	if (sta_ret)
++	/* The key is derived from the PSK that applies to the peer, not from the
++	 * head of the list (the last line of wpa_psk_file, which can be the key
++	 * of a single station): without one a peer would be authorized with no
++	 * pairwise key and mac80211 would accept its unencrypted frames */
++	const u8 *psk = hapd->conf->wpa ?
++		hostapd_get_psk(hapd->conf, mgmt->bssid, NULL, NULL, NULL) : NULL;
++	if (hapd->conf->wpa && !psk)
+ 		return;
+ 
 +	const u8 *peer_nonce = apup_peer_session_nonce(mgmt, len);
 +
- 	struct sta_info* sta_ret = ap_get_sta(hapd, mgmt->bssid);
--	if (sta_ret)
--		return;
++	struct sta_info* sta_ret = ap_get_sta(hapd, mgmt->bssid);
 +	if (sta_ret) {
 +		if (apup_same_session(sta_ret, peer_nonce))
 +			return;
@@ -121,10 +124,11 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
 +		           MAC2STR(mgmt->bssid));
 +		ap_free_sta(hapd, sta_ret);
 +	}
- 
++
  	sta_ret = ap_sta_add(hapd, mgmt->bssid);
  	if (!sta_ret)
-@@ -59,6 +155,11 @@ void apup_process_beacon(struct hostapd_
+ 	{
+@@ -59,6 +158,11 @@ void apup_process_beacon(struct hostapd_
  		return;
  	}
  
@@ -136,7 +140,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  	/* TODO: this has been added just to making compiler happy after breaking
  	 * changes introduced in 11a607d12 and 7855b6d60 to support
  	 * IEEE80211BE Multi Link Operation. Look at these commits with more time and
-@@ -84,8 +185,7 @@ void apup_process_beacon(struct hostapd_
+@@ -84,8 +188,7 @@ void apup_process_beacon(struct hostapd_
  	sta_ret->flags |= WLAN_STA_AUTH;
  	wpa_auth_sm_event(sta_ret->wpa_sm, WPA_AUTH);
  
@@ -146,11 +150,11 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
  	sta_ret->auth_alg = WLAN_AUTH_OPEN;
  	mlme_authenticate_indication(hapd, sta_ret);
  
-@@ -188,6 +288,45 @@ void apup_process_beacon(struct hostapd_
+@@ -188,6 +291,45 @@ void apup_process_beacon(struct hostapd_
  	os_free(sta_ret->ifname_wds);
  	sta_ret->ifname_wds = os_strdup(mIfname);
  
-+	if (hapd->conf->wpa && hapd->conf->ssid.wpa_psk) {
++	if (psk) {
 +		int cipher = wpa_pick_pairwise_cipher(hapd->conf->wpa_pairwise, 0);
 +		u8 zero_nonce[WPA_NONCE_LEN];
 +		const u8 *own_n = zero_nonce, *peer_n = zero_nonce;
@@ -167,7 +171,7 @@ Index: hostapd-2026.08.07~831364bf/src/ap/apup.c
 +			peer_n = peer_nonce;
 +		}
 +
-+		ret = wpa_pmk_to_ptk(hapd->conf->ssid.wpa_psk->psk, PMK_LEN,
++		ret = wpa_pmk_to_ptk(psk, PMK_LEN,
 +		                     "Pairwise key expansion",
 +		                     hapd->own_addr, mgmt->bssid,
 +		                     own_n, peer_n, &ptk,
