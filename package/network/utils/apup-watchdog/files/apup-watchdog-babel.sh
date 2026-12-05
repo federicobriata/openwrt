@@ -64,7 +64,7 @@ while true; do
             else
                 logger -t apup-watchdog "Starting babeld on $sta_if"
                 # A random router-id: a node that reboots is not ignored while the others still hold its old state
-                babeld -r -S /var/run/apup-babel-state -G "$BABEL_PORT" \
+                babeld -r -I "" -S /var/run/apup-babel-state -G "$BABEL_PORT" \
                     -C 'default type wireless' \
                     -C "install ip $NET_PREFIX.0.0/16 le 32 pref-src $NODE_IP" \
                     -C "redistribute local ip $NODE_IP/32 allow" \
